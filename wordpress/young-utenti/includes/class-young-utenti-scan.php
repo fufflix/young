@@ -1,14 +1,23 @@
 <?php
 /**
- * Classifies every account into three groups.
+ * Classifies every account.
  *
- * PROTETTI  never touched: Administrators, Editors and any role that can edit
- *           others' posts, anyone with at least one published/scheduled/private
- *           item, the current user, users bound to a Young MCP token.
- * SPAM      safe to delete in bulk: no role or only Subscriber, no content of
- *           any kind (posts, pages, media, drafts) and no approved comment.
- * CONTROLLO everything else (e.g. Contributors with only pending or draft
- *           posts): listed one by one, deleted only if ticked by hand.
+ * Subscribers (and accounts with no role), by e-mail:
+ *   STRANIERO  foreign or spam: any spam signal (non-Latin name, website filled
+ *              in, 5+ digits in a row, invalid address) or a domain that is
+ *              neither Italian nor a big international webmail.
+ *   WEBMAIL    gmail.com, hotmail.com, outlook.com, yahoo.com…: could be
+ *              Italian or not, the address alone cannot tell. Decided apart.
+ *   ITALIANO   .it domain (libero.it, virgilio.it, alice.it, tiscali.it,
+ *              gmail.it, hotmail.it…) or Italian providers on .com, with no
+ *              spam signal. Kept.
+ *
+ * Writers and everything else:
+ *   CONTROLLO  writing roles (Author, Contributor, Blogger…) with nothing
+ *              online, odd role combinations: one by one, by hand.
+ *   PROTETTO   never touched: Administrators, Editors and roles that edit
+ *              others' posts, anyone with at least one published / scheduled /
+ *              private item, the current user, Young MCP token users.
  *
  * The same rules are re-checked on every single account right before deletion.
  */
@@ -17,15 +26,35 @@ defined( 'ABSPATH' ) || exit;
 
 class Young_Utenti_Scan {
 
-	const SPAM      = 'spam';
+	const STRANIERO = 'straniero';
+	const WEBMAIL   = 'webmail';
+	const ITALIANO  = 'italiano';
 	const CONTROLLO = 'controllo';
 	const PROTETTO  = 'protetto';
+
+	const GROUPS = array( self::STRANIERO, self::WEBMAIL, self::ITALIANO, self::CONTROLLO, self::PROTETTO );
+
+	/** Groups that can be deleted in bulk. */
+	const BULK = array( self::STRANIERO, self::WEBMAIL );
 
 	/** Capabilities that make an account untouchable. */
 	const PROTECTED_CAPS = array( 'manage_options', 'edit_others_posts', 'promote_users', 'delete_users' );
 
 	/** Statuses that count as "content online" (account protected). */
 	const LIVE_STATUSES = array( 'publish', 'future', 'private' );
+
+	/** Roles treated as plain readers. */
+	const READER_ROLES = array( 'subscriber' );
+
+	/** Italian providers outside the .it domain. */
+	const ITALIAN_DOMAINS = array( 'katamail.com', 'jumpy.it', 'teletu.it' );
+
+	/** International webmail: nationality not deducible from the address. */
+	const WEBMAIL_DOMAINS = array(
+		'gmail.com', 'googlemail.com', 'hotmail.com', 'outlook.com', 'live.com', 'msn.com',
+		'yahoo.com', 'ymail.com', 'rocketmail.com', 'icloud.com', 'me.com', 'mac.com',
+		'aol.com', 'protonmail.com', 'proton.me', 'pm.me', 'gmx.com', 'gmx.net', 'mail.com', 'zoho.com',
+	);
 
 	/**
 	 * @return array{users: array, counts: array}
@@ -53,7 +82,8 @@ class Young_Utenti_Scan {
 			        SUM(post_status IN ($live_in)) AS live,
 			        SUM(post_status = 'pending') AS pending,
 			        SUM(post_status = 'draft') AS draft,
-			        COUNT(*) AS total
+			        COUNT(*) AS total,
+			        MAX(CASE WHEN post_status = 'publish' AND post_type = 'post' THEN post_date END) AS last
 			 FROM {$wpdb->posts}
 			 WHERE post_type <> 'revision' AND post_author > 0
 			 GROUP BY post_author",
@@ -69,12 +99,10 @@ class Young_Utenti_Scan {
 		);
 		// phpcs:enable
 
-		$protected_roles = self::protected_roles();
-		$token_owners    = self::token_owners();
-		$me              = get_current_user_id();
+		$ctx = self::context();
 
 		$users  = array();
-		$counts = array( self::SPAM => 0, self::CONTROLLO => 0, self::PROTETTO => 0 );
+		$counts = array_fill_keys( self::GROUPS, 0 );
 
 		foreach ( (array) $rows as $row ) {
 			$id    = (int) $row['ID'];
@@ -88,20 +116,25 @@ class Young_Utenti_Scan {
 				'total'    => $p ? (int) $p->total : 0,
 				'comments' => isset( $comments[ $id ] ) ? (int) $comments[ $id ]->n : 0,
 			);
+			$fields = array(
+				'login' => (string) $row['user_login'],
+				'email' => (string) $row['user_email'],
+				'name'  => (string) $row['display_name'],
+				'url'   => (string) $row['user_url'],
+			);
 
-			$group = self::classify( $id, $caps, $stats, $protected_roles, $token_owners, $me );
+			list( $group, $reason ) = self::classify( $id, $caps, $stats, $fields, $ctx );
 			++$counts[ $group ];
 
 			$users[] = array(
 				'id'         => $id,
-				'login'      => $row['user_login'],
-				'email'      => $row['user_email'],
-				'name'       => $row['display_name'],
-				'url'        => $row['user_url'],
 				'registered' => $row['user_registered'],
+				'last'       => $p && $p->last ? (string) $p->last : '',
+				'domain'     => self::domain( $fields['email'] ),
 				'roles'      => $caps,
 				'group'      => $group,
-			) + $stats;
+				'reason'     => $reason,
+			) + $fields + $stats;
 		}
 
 		return array(
@@ -110,49 +143,101 @@ class Young_Utenti_Scan {
 		);
 	}
 
-	private static function classify( $id, array $caps, array $stats, array $protected_roles, array $token_owners, $me ) {
-		if ( $id === $me || in_array( $id, $token_owners, true ) || $stats['live'] > 0 ) {
-			return self::PROTETTO;
+	/**
+	 * @return array{0: string, 1: string} group and human-readable reason.
+	 */
+	public static function classify( $id, array $caps, array $stats, array $fields, array $ctx ) {
+		if ( $id === $ctx['me'] ) {
+			return array( self::PROTETTO, 'sei tu' );
+		}
+		if ( in_array( $id, $ctx['tokens'], true ) ) {
+			return array( self::PROTETTO, 'account di un token Young MCP' );
+		}
+		if ( $stats['live'] > 0 ) {
+			return array( self::PROTETTO, $stats['live'] . ' contenuti online' );
 		}
 		foreach ( $caps as $cap ) {
-			if ( in_array( $cap, $protected_roles, true ) || in_array( $cap, self::PROTECTED_CAPS, true ) ) {
-				return self::PROTETTO;
+			if ( in_array( $cap, $ctx['protected_roles'], true ) || in_array( $cap, self::PROTECTED_CAPS, true ) ) {
+				return array( self::PROTETTO, 'ruolo ' . $cap );
 			}
 		}
-		$only_subscriber = ! array_diff( $caps, array( 'subscriber' ) );
-		if ( $only_subscriber && 0 === $stats['total'] && 0 === $stats['comments'] ) {
-			return self::SPAM;
+
+		$reader = ! array_diff( $caps, self::READER_ROLES );
+		if ( ! $reader ) {
+			return array( self::CONTROLLO, 'ruolo ' . ( implode( ',', $caps ) ) . ', nulla online' );
 		}
-		return self::CONTROLLO;
+		if ( $stats['total'] > 0 ) {
+			// A subscriber owning drafts or media: unusual, look at it by hand.
+			return array( self::CONTROLLO, 'sottoscrittore con ' . $stats['total'] . ' contenuti non pubblicati' );
+		}
+
+		$spam = self::spam_signal( $fields );
+		if ( $spam ) {
+			return array( self::STRANIERO, $spam );
+		}
+
+		$domain = self::domain( $fields['email'] );
+		if ( '.it' === substr( $domain, -3 ) || in_array( $domain, self::ITALIAN_DOMAINS, true ) ) {
+			return array( self::ITALIANO, 'dominio italiano ' . $domain );
+		}
+		if ( in_array( $domain, self::WEBMAIL_DOMAINS, true ) ) {
+			return array( self::WEBMAIL, 'webmail internazionale ' . $domain );
+		}
+		return array( self::STRANIERO, 'dominio estero ' . $domain );
 	}
 
-	/** Role slugs whose capabilities include any of PROTECTED_CAPS. */
-	private static function protected_roles() {
-		$out = array();
+	public static function domain( $email ) {
+		$at = strrpos( $email, '@' );
+		return false === $at ? '' : strtolower( trim( substr( $email, $at + 1 ) ) );
+	}
+
+	/** First spam signal found, or '' if none. */
+	public static function spam_signal( array $f ) {
+		if ( ! is_email( $f['email'] ) ) {
+			return 'email non valida';
+		}
+		$text = $f['login'] . ' ' . $f['name'] . ' ' . $f['email'];
+		if ( preg_match( '/[\p{Cyrillic}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Arabic}\p{Hebrew}\p{Thai}\p{Greek}\p{Devanagari}]/u', $text ) ) {
+			return 'caratteri non latini nel nome';
+		}
+		if ( '' !== trim( $f['url'] ) ) {
+			return 'sito web compilato (' . $f['url'] . ')';
+		}
+		$local = strstr( $f['email'], '@', true );
+		if ( preg_match( '/\d{5,}/', (string) $local ) ) {
+			return 'email con 5 o più cifre di fila';
+		}
+		return '';
+	}
+
+	/** Shared lookups for classify(). */
+	public static function context() {
+		$protected_roles = array();
 		foreach ( wp_roles()->roles as $slug => $role ) {
-			$caps = isset( $role['capabilities'] ) ? array_keys( array_filter( (array) $role['capabilities'] ) ) : array();
-			if ( array_intersect( $caps, self::PROTECTED_CAPS ) ) {
-				$out[] = $slug;
+			$rc = isset( $role['capabilities'] ) ? array_keys( array_filter( (array) $role['capabilities'] ) ) : array();
+			if ( array_intersect( $rc, self::PROTECTED_CAPS ) ) {
+				$protected_roles[] = $slug;
 			}
 		}
-		return $out;
-	}
 
-	/** Users bound to a Young MCP token (the AI accounts). */
-	private static function token_owners() {
-		$out = array();
+		$tokens = array();
 		foreach ( (array) get_option( 'young_mcp_tokens', array() ) as $record ) {
 			if ( is_array( $record ) && ! empty( $record['user_id'] ) ) {
-				$out[] = (int) $record['user_id'];
+				$tokens[] = (int) $record['user_id'];
 			}
 		}
-		return $out;
+
+		return array(
+			'protected_roles' => $protected_roles,
+			'tokens'          => $tokens,
+			'me'              => get_current_user_id(),
+		);
 	}
 
 	/**
 	 * Fresh check of one account right before deletion.
 	 */
-	public static function group_of( $id ) {
+	public static function group_of( $id, $ctx = null ) {
 		global $wpdb;
 
 		$user = get_userdata( $id );
@@ -164,8 +249,8 @@ class Young_Utenti_Scan {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$p = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT COALESCE(SUM(post_status IN ($live_in)),0) AS live, SUM(post_status = 'pending') AS pending,
-				        SUM(post_status = 'draft') AS draft, COUNT(*) AS total
+				"SELECT COALESCE(SUM(post_status IN ($live_in)),0) AS live, COALESCE(SUM(post_status = 'pending'),0) AS pending,
+				        COALESCE(SUM(post_status = 'draft'),0) AS draft, COUNT(*) AS total
 				 FROM {$wpdb->posts} WHERE post_type <> 'revision' AND post_author = %d",
 				$id
 			)
@@ -175,11 +260,9 @@ class Young_Utenti_Scan {
 		);
 		// phpcs:enable
 
-		$caps = array_keys( array_filter( (array) $user->caps ) );
-
-		return self::classify(
+		list( $group ) = self::classify(
 			$id,
-			$caps,
+			array_keys( array_filter( (array) $user->caps ) ),
 			array(
 				'live'     => (int) $p->live,
 				'pending'  => (int) $p->pending,
@@ -187,9 +270,14 @@ class Young_Utenti_Scan {
 				'total'    => (int) $p->total,
 				'comments' => $c,
 			),
-			self::protected_roles(),
-			self::token_owners(),
-			get_current_user_id()
+			array(
+				'login' => (string) $user->user_login,
+				'email' => (string) $user->user_email,
+				'name'  => (string) $user->display_name,
+				'url'   => (string) $user->user_url,
+			),
+			$ctx ? $ctx : self::context()
 		);
+		return $group;
 	}
 }

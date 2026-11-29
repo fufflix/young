@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Young Utenti
- * Description:       Sicurezza degli account: registrazione chiusa, password per le applicazioni solo a Editori e Amministratori, e la pagina Utenti → Pulizia spam per eliminare in blocco gli account spam con backup CSV.
- * Version:           1.0.0
+ * Description:       Sicurezza degli account di young.it: solo Editori e Amministratori pubblicano, gli autori scrivono e modificano solo le proprie bozze; registrazione chiusa; password per le applicazioni solo alla redazione. Pagina Utenti → Pulizia spam per eliminare in blocco i sottoscrittori stranieri e spam, con backup CSV.
+ * Version:           1.1.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Young.it
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'YOUNG_UTENTI_VERSION', '1.0.0' );
+define( 'YOUNG_UTENTI_VERSION', '1.1.0' );
 define( 'YOUNG_UTENTI_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once YOUNG_UTENTI_DIR . 'includes/class-young-utenti-hardening.php';
