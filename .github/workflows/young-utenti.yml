@@ -1,0 +1,26 @@
+name: Plugin Young Utenti
+
+on:
+  push:
+    paths:
+      - "wordpress/young-utenti/**"
+      - ".github/workflows/young-utenti.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo sintassi PHP
+        run: find wordpress/young-utenti -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Crea lo zip installabile
+        run: cd wordpress && zip -r ../young-utenti.zip young-utenti -x '*/README.md'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: young-utenti-plugin
+          path: young-utenti.zip
