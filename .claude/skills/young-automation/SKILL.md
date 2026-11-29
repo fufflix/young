@@ -20,7 +20,7 @@ MCP Young: `https://young.it/wp-json/young-mcp/v1/mcp` (JSON-RPC, `tools/call`).
 6. La dicitura AI la aggiunge il plugin Young SEO: non scriverla. Categorie solo esistenti (`list_terms`).
 
 ## SEO
-Keyword, titolo SEO ≤60 caratteri, meta description 120-160, riassunto, alt di ogni immagine, `seo_audit` prima della consegna. Titoli e descrizioni sempre difendibili sul piano legale.
+Keyword, titolo SEO ≤60 caratteri, meta description 120-160, riassunto, alt di ogni immagine, `seo_audit` prima della consegna. Titoli: priorità all'impatto e alla voce dell'autore (taglienti, ironici, come i suoi pezzi recenti su young.it: guardali prima di scrivere e proponi più varianti, non la prima). La cautela legale NON è un criterio per i titoli (decisione dell'autore); restano obbligatori solo fatti veri e verificati, mai inventati.
 
 ## Immagini
 - Preferire immagini vere; mai sostituire quelle già pubblicate senza richiesta. Mai immagini realistiche generate di persone reali (per loro foto con diritti o screenshot dei canali pubblici).
