@@ -1,36 +1,48 @@
 # Young Utenti — plugin WordPress
 
-Mette in sicurezza gli account di young.it e ripulisce quelli di spam.
+Gestione degli utenti di young.it **in blocco, con comandi in chat**: aggiunge al server Young MCP gli strumenti per cercare, classificare e modificare o eliminare gli account. Richiede Young MCP 1.3 o successivo. **Da disattivare a pulizia finita**: gli strumenti spariscono, Young MCP continua a funzionare.
 
-Nato dopo il caso del 27/11/2026: l'account `locardeals`, creato quando la registrazione era aperta, inviava in revisione pezzi di spam SEO (link a domini russi e di gioco d'azzardo) e da marzo 2026 creava bozze "test" ogni due giorni: un programma automatico, non una persona.
+Nato dopo il caso del 27/11/2026: l'account `locardeals`, creato quando la registrazione era aperta, inviava in revisione pezzi di spam SEO (link a domini russi e di gioco d'azzardo) e da marzo 2026 creava bozze "test" ogni due giorni: un programma automatico.
 
-## Regole sempre attive
+## Strumenti MCP
 
-Valgono finché il plugin è attivo. Non scrivono nulla nei ruoli del database: disattivandolo tornano le regole di prima.
-
-- **Gerarchia editoriale.** Pubblica solo chi può modificare gli articoli altrui: **Editori e Amministratori**. Autori, Blogger, Collaboratori e qualunque altro ruolo di scrittura possono solo scrivere articoli, caricare immagini, modificare ed eliminare **le proprie bozze e i propri pezzi in attesa**, e inviarli in revisione. Non possono pubblicare, programmare, toccare un pezzo già pubblicato (nemmeno il proprio), creare pagine, gestire categorie, commenti, utenti, menu o impostazioni.
-- **Ruolo "Autore storico (nessun accesso)"**: per chi non scrive più. Articoli e firma restano online, l'account non può fare nulla.
-- **Registrazione chiusa** anche se qualcuno riattiva "Chiunque può registrarsi"; ruolo predefinito Sottoscrittore.
-- **Password per le applicazioni solo a Editori e Amministratori**: è la porta dei programmi di pubblicazione automatica. Quelle già create dagli altri smettono subito di funzionare.
-
-## Utenti → Pulizia spam (solo Amministratori)
-
-| Gruppo | Regola | Azione |
+| Strumento | Cosa fa | Scrive? |
 |---|---|---|
-| **Stranieri e spam** | sottoscrittori (o senza ruolo) con un segnale di spam (nome in cirillico o altri alfabeti non latini, sito web compilato, 5+ cifre di fila nell'email, email non valida) o con dominio estero | eliminazione in blocco |
-| **Webmail internazionali** | gmail.com, hotmail.com, outlook.com, yahoo.com e simili senza segnali di spam: dall'indirizzo non si capisce la nazionalità | eliminazione in blocco, a parte |
-| **Italiani** | dominio .it (libero.it, virgilio.it, alice.it, tiscali.it, gmail.it, hotmail.it…) o provider italiani su .com, senza segnali di spam | restano |
-| **Da controllare** | ruoli di scrittura senza nulla di pubblicato (es. `locardeals`), sottoscrittori con bozze o media | uno per uno; i loro pezzi non pubblicati vanno nel Cestino |
-| **Protetti** | Amministratori, Editori, chi ha almeno un contenuto online, l'amministratore collegato, gli utenti dei token Young MCP | mai toccati |
+| `users_overview` | Conteggi per ruolo e per gruppo, sottoscrittori plausibili con dominio .it, domini email più frequenti | no |
+| `list_users` | Cerca e filtra gli account, con gruppo e motivo della classificazione | no |
+| `users_bulk` | Azione in blocco: `delete`, `set_role`, `add_role`, `remove_role`, `revoke_app_passwords`, `logout` | sì |
+| `deleted_users` | Registro degli account eliminati (dati principali, data, codice operazione) | no |
 
-La pagina mostra anche i domini email più frequenti con la loro classificazione e la panoramica di chi ha un ruolo di scrittura, ordinata per data dell'ultimo articolo pubblicato.
+Filtri, combinabili: `ids`, `role` (`none` = senza ruolo), `group`, `search`, `domain` (esatto o suffisso come `.ru`), `reason_contains`, `registered_after`/`registered_before`, `has_published`, `inactive_since` (nessun articolo pubblicato da quella data).
 
-Sicurezze: CSV del gruppo da scaricare prima (punto e virgola, si apre in Excel, con il motivo della classificazione di ogni account), parola **ELIMINA**, ricontrollo di ogni account subito prima della cancellazione, registro delle operazioni.
+`users_bulk` lavora in due passaggi: senza `confirm` restituisce l'**anteprima** (quanti account, esempi, contenuti online coinvolti) e un codice; con `confirm` esegue a lotti di 100, da richiamare con lo stesso codice finché `remaining` è 0. Serve almeno un filtro.
 
-L'eliminazione degli account **non si annulla**: fare prima un backup completo del database dal pannello dell'hosting.
+Regole fisse:
+
+- mai toccati: **Amministratori**, l'account dell'AI, gli utenti dei token Young MCP;
+- il ruolo **administrator non si assegna**;
+- **eliminare un account elimina anche i suoi contenuti**, senza domande: articoli e pagine nel **Cestino** (recuperabili per 30 giorni), media eliminati. In alternativa `content=reassign` con `reassign_to` passa i contenuti a un altro utente;
+- ogni account eliminato resta nel registro `deleted_users`; ogni lotto finisce nel log di Young MCP.
+
+## Classificazione automatica
+
+| Gruppo | Regola |
+|---|---|
+| `spam` | sottoscrittori o senza ruolo chiaramente bot o spammer: caratteri cirillici o di altri alfabeti non latini, emoji o simboli nel nome, email russa o ex URSS (.ru, .su, .рф, .by, .kz, Yandex), casella usa e getta, parole di spam (casino, viagra, crypto…), email non valida. **Anche se hanno articoli pubblicati.** |
+| `sospetto` | segnali deboli: nome utente o email senza senso, 5+ cifre di fila, sito web compilato, dominio estero non di webmail senza nome e cognome plausibili |
+| `plausibile` | tutti gli altri sottoscrittori: persone vere, italiane o no, con qualunque dominio |
+| `controllo` | ruoli di scrittura senza nulla online, sottoscrittori con bozze o media |
+| `protetto` | Amministratori, Editori, chi ha contenuti online (non spam), l'account dell'AI |
+
+## Utenti → Pulizia spam
+
+La stessa classificazione in una pagina per gli Amministratori: conteggi, domini, esempi con il motivo, CSV di ogni gruppo (si apre in Excel), eliminazione in blocco o degli account spuntati con la parola ELIMINA.
 
 ## Installazione
 
-1. Scarica `young-utenti.zip` (artifact del workflow **Plugin Young Utenti** su GitHub Actions, oppure zippa la cartella `wordpress/young-utenti`).
-2. WordPress → Plugin → Aggiungi nuovo → Carica plugin → attiva (per aggiornare: carica lo zip nuovo e scegli "Sostituisci quello attuale").
-3. Utenti → Pulizia spam.
+1. Aggiorna prima **Young MCP alla 1.3** (contiene l'aggancio per questi strumenti).
+2. Scarica `young-utenti.zip` (artifact del workflow **Plugin Young Utenti**, oppure zippa `wordpress/young-utenti`).
+3. WordPress → Plugin → Aggiungi nuovo → Carica plugin → attiva.
+4. A pulizia finita: Plugin → Young Utenti → Disattiva.
+
+Fare un backup completo del database prima delle eliminazioni: gli account eliminati non si recuperano (i contenuti sì, dal Cestino, per 30 giorni).

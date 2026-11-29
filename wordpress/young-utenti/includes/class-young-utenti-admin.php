@@ -22,19 +22,19 @@ class Young_Utenti_Admin {
 	const SAMPLE  = 40;
 
 	const LABELS = array(
-		'straniero' => 'Stranieri e spam',
-		'webmail'   => 'Webmail internazionali',
-		'italiano'  => 'Italiani',
-		'controllo' => 'Da controllare',
-		'protetto'  => 'Protetti',
+		'spam'       => 'Bot e spammer',
+		'sospetto'   => 'Sospetti',
+		'plausibile' => 'Persone plausibili',
+		'controllo'  => 'Da controllare',
+		'protetto'   => 'Protetti',
 	);
 
 	const NOTES = array(
-		'straniero' => 'Sottoscrittori o senza ruolo con un segnale di spam (nome in cirillico o altri alfabeti, sito web compilato, 5+ cifre di fila, email non valida) o con un dominio estero.',
-		'webmail'   => 'Sottoscrittori con gmail.com, hotmail.com, outlook.com, yahoo.com e simili, senza segnali di spam: dall\'indirizzo non si capisce se sono italiani.',
-		'italiano'  => 'Sottoscrittori con dominio .it (libero.it, virgilio.it, alice.it, tiscali.it, gmail.it, hotmail.it…) o provider italiani, senza segnali di spam. Restano.',
-		'controllo' => 'Ruoli di scrittura (Autore, Collaboratore, Blogger…) senza nulla di pubblicato, o sottoscrittori con bozze o media. Uno per uno.',
-		'protetto'  => 'Amministratori, Editori, chiunque abbia almeno un contenuto online, tu, gli account dei token Young MCP. Mai toccati.',
+		'spam'       => 'Sottoscrittori o senza ruolo chiaramente bot o spammer: caratteri cirillici o di altri alfabeti non latini, emoji o simboli nel nome, email russa o ex URSS (.ru, .su, .рф, .by, .kz, Yandex), casella usa e getta, parole di spam (casino, viagra, crypto…), email non valida.',
+		'sospetto'   => 'Segnali più deboli, da guardare a mano: nome utente o email senza senso, 5 o più cifre di fila, sito web compilato, dominio estero non di webmail senza un nome e cognome plausibili.',
+		'plausibile' => 'Tutti gli altri sottoscrittori: persone vere, italiane o no, con qualunque dominio (.it, .com, .net, gmail…). Restano.',
+		'controllo'  => 'Ruoli di scrittura (Autore, Collaboratore, Blogger…) senza nulla di pubblicato, o sottoscrittori con bozze o media. Uno per uno.',
+		'protetto'   => 'Amministratori, Editori, chiunque abbia almeno un contenuto online, tu, gli account dei token Young MCP. Mai toccati.',
 	);
 
 	public static function init() {
@@ -106,14 +106,14 @@ class Young_Utenti_Admin {
 
 		$out = fopen( 'php://output', 'w' );
 		fwrite( $out, "\xEF\xBB\xBF" ); // BOM: accents shown correctly in Excel.
-		fputcsv( $out, array( 'ID', 'Nome utente', 'Email', 'Dominio', 'Nome visualizzato', 'Sito', 'Registrato', 'Ruoli', 'Online', 'In attesa', 'Bozze', 'Contenuti totali', 'Commenti approvati', 'Ultimo articolo pubblicato', 'Gruppo', 'Motivo' ), ';' );
+		fputcsv( $out, array( 'ID', 'Nome utente', 'Email', 'Dominio', 'Nome visualizzato', 'Nome e cognome', 'Sito', 'Registrato', 'Ruoli', 'Online', 'In attesa', 'Bozze', 'Contenuti totali', 'Commenti approvati', 'Ultimo articolo pubblicato', 'Gruppo', 'Motivo' ), ';' );
 		foreach ( $scan['users'] as $u ) {
 			if ( $u['group'] !== $group ) {
 				continue;
 			}
 			fputcsv(
 				$out,
-				array( $u['id'], $u['login'], $u['email'], $u['domain'], $u['name'], $u['url'], $u['registered'], implode( ',', $u['roles'] ), $u['live'], $u['pending'], $u['draft'], $u['total'], $u['comments'], $u['last'], self::LABELS[ $u['group'] ], $u['reason'] ),
+				array( $u['id'], $u['login'], $u['email'], $u['domain'], $u['name'], $u['full'], $u['url'], $u['registered'], implode( ',', $u['roles'] ), $u['live'], $u['pending'], $u['draft'], $u['total'], $u['comments'], $u['last'], self::LABELS[ $u['group'] ], $u['reason'] ),
 				';'
 			);
 		}
@@ -193,9 +193,7 @@ class Young_Utenti_Admin {
 		$group   = isset( $_POST['group'] ) ? sanitize_key( wp_unslash( $_POST['group'] ) ) : '';
 		$confirm = isset( $_POST['confirm'] ) ? sanitize_text_field( wp_unslash( $_POST['confirm'] ) ) : '';
 		$ids     = isset( $_POST['ids'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['ids'] ) ) : array();
-		$allowed = array( Young_Utenti_Scan::STRANIERO, Young_Utenti_Scan::WEBMAIL, Young_Utenti_Scan::CONTROLLO );
-
-		if ( ! in_array( $group, $allowed, true ) || self::CONFIRM !== $confirm || ! $ids ) {
+		if ( ! in_array( $group, Young_Utenti_Scan::SELECTABLE, true ) || self::CONFIRM !== $confirm || ! $ids ) {
 			wp_safe_redirect( self::page_url( array( 'yu_error' => 'confirm' ) ) );
 			exit;
 		}
@@ -266,7 +264,7 @@ class Young_Utenti_Admin {
 			<thead><tr><th>ID</th><th>Nome utente</th><th>Email</th><th>Nome</th><th>Registrato</th><th>Motivo</th></tr></thead>
 			<tbody>
 			<?php foreach ( $rows as $u ) : ?>
-				<tr><td><?php echo (int) $u['id']; ?></td><td><?php echo esc_html( $u['login'] ); ?></td><td><?php echo esc_html( $u['email'] ); ?></td><td><?php echo esc_html( $u['name'] ); ?></td><td><?php echo esc_html( substr( $u['registered'], 0, 10 ) ); ?></td><td><?php echo esc_html( $u['reason'] ); ?></td></tr>
+				<tr><td><?php echo (int) $u['id']; ?></td><td><?php echo esc_html( $u['login'] ); ?></td><td><?php echo esc_html( $u['email'] ); ?></td><td><?php echo esc_html( $u['full'] ? $u['full'] : $u['name'] ); ?></td><td><?php echo esc_html( substr( $u['registered'], 0, 10 ) ); ?></td><td><?php echo esc_html( $u['reason'] ); ?></td></tr>
 			<?php endforeach; ?>
 			</tbody>
 		</table>
@@ -278,7 +276,7 @@ class Young_Utenti_Admin {
 			return;
 		}
 		?>
-		<p style="margin-top:1em" class="yu-bulk" data-group="<?php echo esc_attr( $group ); ?>">
+		<p style="margin-top:1em" class="yu-bulk" data-group="<?php echo esc_attr( $group ); ?>"><strong>Eliminazione in blocco.</strong> 
 			<label>Scrivi <code><?php echo esc_html( self::CONFIRM ); ?></code> per confermare: <input type="text" class="yu-confirm" autocomplete="off"></label>
 			<button type="button" class="button button-primary yu-start">Elimina tutti i <?php echo self::n( $count ); ?> account di questo gruppo</button>
 			<span class="yu-progress" aria-live="polite"></span>
@@ -299,7 +297,7 @@ class Young_Utenti_Admin {
 		$readers = 0;
 		foreach ( $scan['users'] as $u ) {
 			$g = $u['group'];
-			if ( count( $samples[ $g ] ) < ( Young_Utenti_Scan::CONTROLLO === $g ? self::SHOWN : self::SAMPLE ) ) {
+			if ( count( $samples[ $g ] ) < ( in_array( $g, array( 'sospetto', 'controllo' ), true ) ? self::SHOWN : self::SAMPLE ) ) {
 				$samples[ $g ][] = $u;
 			}
 			$is_reader = ! array_diff( $u['roles'], Young_Utenti_Scan::READER_ROLES );
@@ -321,6 +319,12 @@ class Young_Utenti_Admin {
 			return strcmp( $a['last'], $b['last'] );
 		} );
 		$titles = self::titles( wp_list_pluck( $samples['controllo'], 'id' ) );
+		$it     = 0;
+		foreach ( $samples['plausibile'] ? $scan['users'] : array() as $u ) {
+			if ( 'plausibile' === $u['group'] && '.it' === substr( $u['domain'], -3 ) ) {
+				++$it;
+			}
+		}
 		?>
 		<div class="wrap">
 			<h1>Pulizia spam</h1>
@@ -346,18 +350,21 @@ class Young_Utenti_Admin {
 
 			<h2>Domini email di sottoscrittori e account senza ruolo (primi 40)</h2>
 			<table class="widefat striped" style="max-width:900px">
-				<thead><tr><th>Dominio</th><th>Totale</th><th>Stranieri e spam</th><th>Webmail</th><th>Italiani</th><th>Da controllare</th><th>Protetti</th></tr></thead>
+				<thead><tr><th>Dominio</th><th>Totale</th><th>Bot e spammer</th><th>Sospetti</th><th>Plausibili</th><th>Da controllare</th><th>Protetti</th></tr></thead>
 				<tbody>
 				<?php foreach ( array_slice( $domains, 0, 40, true ) as $d => $c ) : ?>
-					<tr><td><?php echo esc_html( $d ); ?></td><td><?php echo self::n( array_sum( $c ) ); ?></td><td><?php echo self::n( $c['straniero'] ); ?></td><td><?php echo self::n( $c['webmail'] ); ?></td><td><?php echo self::n( $c['italiano'] ); ?></td><td><?php echo self::n( $c['controllo'] ); ?></td><td><?php echo self::n( $c['protetto'] ); ?></td></tr>
+					<tr><td><?php echo esc_html( $d ); ?></td><td><?php echo self::n( array_sum( $c ) ); ?></td><td><?php echo self::n( $c['spam'] ); ?></td><td><?php echo self::n( $c['sospetto'] ); ?></td><td><?php echo self::n( $c['plausibile'] ); ?></td><td><?php echo self::n( $c['controllo'] ); ?></td><td><?php echo self::n( $c['protetto'] ); ?></td></tr>
 				<?php endforeach; ?>
 				</tbody>
 			</table>
 
-			<?php foreach ( array( 'straniero', 'webmail', 'italiano' ) as $g ) : ?>
+			<?php foreach ( array( 'spam', 'plausibile' ) as $g ) : ?>
 				<hr>
 				<h2 id="yu-<?php echo esc_attr( $g ); ?>"><?php echo esc_html( self::LABELS[ $g ] ); ?> (<?php echo self::n( $counts[ $g ] ); ?>)</h2>
 				<p class="description"><?php echo esc_html( self::NOTES[ $g ] ); ?></p>
+				<?php if ( 'plausibile' === $g ) : ?>
+					<p>Di cui con dominio .it: <strong><?php echo self::n( $it ); ?></strong>.</p>
+				<?php endif; ?>
 				<p><?php echo self::csv_link( $g ); // phpcs:ignore ?></p>
 				<?php if ( $samples[ $g ] ) : ?>
 					<p class="description">Primi <?php echo count( $samples[ $g ] ); ?> come esempio, l'elenco completo è nel CSV.</p>
@@ -369,6 +376,34 @@ class Young_Utenti_Admin {
 				}
 				?>
 			<?php endforeach; ?>
+
+			<hr>
+			<h2 id="yu-sospetto">Sospetti (<?php echo self::n( $counts['sospetto'] ); ?>)</h2>
+			<p class="description"><?php echo esc_html( self::NOTES['sospetto'] ); ?></p>
+			<p><?php echo self::csv_link( 'sospetto' ); // phpcs:ignore ?></p>
+			<?php if ( $samples['sospetto'] ) : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<input type="hidden" name="action" value="young_utenti_delete_selected">
+					<input type="hidden" name="group" value="sospetto">
+					<?php wp_nonce_field( 'young_utenti_delete_selected' ); ?>
+					<?php if ( $counts['sospetto'] > self::SHOWN ) : ?>
+						<p class="description">Mostrati i primi <?php echo (int) self::SHOWN; ?>: dopo averli sistemati ricarica la pagina per i successivi.</p>
+					<?php endif; ?>
+					<table class="widefat striped">
+						<thead><tr><th><input type="checkbox" class="yu-all" aria-label="Seleziona tutti"></th><th>ID</th><th>Nome utente</th><th>Email</th><th>Nome</th><th>Registrato</th><th>Motivo</th></tr></thead>
+						<tbody>
+						<?php foreach ( $samples['sospetto'] as $u ) : ?>
+							<tr><td><input type="checkbox" name="ids[]" value="<?php echo (int) $u['id']; ?>"></td><td><?php echo (int) $u['id']; ?></td><td><?php echo esc_html( $u['login'] ); ?></td><td><?php echo esc_html( $u['email'] ); ?></td><td><?php echo esc_html( $u['full'] ? $u['full'] : $u['name'] ); ?></td><td><?php echo esc_html( substr( $u['registered'], 0, 10 ) ); ?></td><td><?php echo esc_html( $u['reason'] ); ?></td></tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+					<p style="margin-top:1em">
+						<label>Scrivi <code><?php echo esc_html( self::CONFIRM ); ?></code> per confermare: <input type="text" name="confirm" autocomplete="off"></label>
+						<button type="submit" class="button button-primary">Elimina gli account selezionati</button>
+					</p>
+				</form>
+				<?php self::bulk_controls( 'sospetto', $counts['sospetto'] ); ?>
+			<?php endif; ?>
 
 			<hr>
 			<h2 id="yu-controllo">Da controllare (<?php echo self::n( $counts['controllo'] ); ?>)</h2>
@@ -413,7 +448,7 @@ class Young_Utenti_Admin {
 
 			<hr>
 			<h2>Panoramica di chi ha un ruolo diverso da Sottoscrittore (<?php echo self::n( count( $writers ) ); ?>)</h2>
-			<p class="description">Sola lettura, dal meno attivo al più attivo. Gli autori non più attivi si possono passare al ruolo <strong>Autore storico (nessun accesso)</strong> da Utenti → Tutti gli utenti → "Cambia ruolo in": i loro articoli e la firma restano, ma l'account non può più fare nulla.</p>
+			<p class="description">Sola lettura, dal meno attivo al più attivo. Chi non scrive più si può passare a Collaboratore da Utenti → Tutti gli utenti → "Cambia ruolo in": articoli e firma restano, ma non può più pubblicare.</p>
 			<table class="widefat striped">
 				<thead><tr><th>Nome utente</th><th>Nome</th><th>Email</th><th>Ruolo</th><th>Online</th><th>In attesa</th><th>Bozze</th><th>Ultimo articolo pubblicato</th><th>Gruppo</th></tr></thead>
 				<tbody>

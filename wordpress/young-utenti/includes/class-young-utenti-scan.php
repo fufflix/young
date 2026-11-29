@@ -2,19 +2,21 @@
 /**
  * Classifies every account.
  *
- * Subscribers (and accounts with no role), by e-mail:
- *   STRANIERO  foreign or spam: any spam signal (non-Latin name, website filled
- *              in, 5+ digits in a row, invalid address) or a domain that is
- *              neither Italian nor a big international webmail.
- *   WEBMAIL    gmail.com, hotmail.com, outlook.com, yahoo.com…: could be
- *              Italian or not, the address alone cannot tell. Decided apart.
- *   ITALIANO   .it domain (libero.it, virgilio.it, alice.it, tiscali.it,
- *              gmail.it, hotmail.it…) or Italian providers on .com, with no
- *              spam signal. Kept.
+ * Subscribers (and accounts with no role):
+ *   SPAM       clearly bots or spammers, deleted in bulk: Cyrillic or other
+ *              non-Latin script, emoji or symbols in the name, Russian/CIS
+ *              e-mail (.ru, .su, .рф, .by, .kz, Yandex, Mail.ru, Rambler…),
+ *              disposable mailboxes, spam words (casino, viagra, crypto…),
+ *              invalid address.
+ *   SOSPETTO   weaker signals, looked at by hand: gibberish nickname, 5+ digits
+ *              in a row, website field filled in, foreign company domain with
+ *              no plausible first and last name.
+ *   PLAUSIBILE everyone else, kept: real-looking people, Italian or not,
+ *              whatever the domain (.it, .com, .net, gmail…).
  *
  * Writers and everything else:
  *   CONTROLLO  writing roles (Author, Contributor, Blogger…) with nothing
- *              online, odd role combinations: one by one, by hand.
+ *              online, subscribers owning drafts or media: one by one.
  *   PROTETTO   never touched: Administrators, Editors and roles that edit
  *              others' posts, anyone with at least one published / scheduled /
  *              private item, the current user, Young MCP token users.
@@ -26,16 +28,19 @@ defined( 'ABSPATH' ) || exit;
 
 class Young_Utenti_Scan {
 
-	const STRANIERO = 'straniero';
-	const WEBMAIL   = 'webmail';
-	const ITALIANO  = 'italiano';
-	const CONTROLLO = 'controllo';
-	const PROTETTO  = 'protetto';
+	const SPAM       = 'spam';
+	const SOSPETTO   = 'sospetto';
+	const PLAUSIBILE = 'plausibile';
+	const CONTROLLO  = 'controllo';
+	const PROTETTO   = 'protetto';
 
-	const GROUPS = array( self::STRANIERO, self::WEBMAIL, self::ITALIANO, self::CONTROLLO, self::PROTETTO );
+	const GROUPS = array( self::SPAM, self::SOSPETTO, self::PLAUSIBILE, self::CONTROLLO, self::PROTETTO );
 
 	/** Groups that can be deleted in bulk. */
-	const BULK = array( self::STRANIERO, self::WEBMAIL );
+	const BULK = array( self::SPAM, self::SOSPETTO );
+
+	/** Groups whose accounts can be ticked and deleted one by one. */
+	const SELECTABLE = array( self::SPAM, self::SOSPETTO, self::CONTROLLO );
 
 	/** Capabilities that make an account untouchable. */
 	const PROTECTED_CAPS = array( 'manage_options', 'edit_others_posts', 'promote_users', 'delete_users' );
@@ -47,7 +52,7 @@ class Young_Utenti_Scan {
 	const READER_ROLES = array( 'subscriber' );
 
 	/** Italian providers outside the .it domain. */
-	const ITALIAN_DOMAINS = array( 'katamail.com', 'jumpy.it', 'teletu.it' );
+	const ITALIAN_DOMAINS = array( 'katamail.com' );
 
 	/** International webmail: nationality not deducible from the address. */
 	const WEBMAIL_DOMAINS = array(
@@ -55,6 +60,31 @@ class Young_Utenti_Scan {
 		'yahoo.com', 'ymail.com', 'rocketmail.com', 'icloud.com', 'me.com', 'mac.com',
 		'aol.com', 'protonmail.com', 'proton.me', 'pm.me', 'gmx.com', 'gmx.net', 'mail.com', 'zoho.com',
 	);
+
+	/** Russian/CIS top-level domains (xn--p1ai = .рф). */
+	const RU_TLDS = array( 'ru', 'su', 'xn--p1ai', 'by', 'kz' );
+
+	/** Russian providers outside those TLDs. */
+	const RU_DOMAINS = array( 'yandex.com', 'yandex.ua', 'yandex.by', 'yandex.kz', 'yandex.com.tr', 'ya.ru' );
+
+	/** Disposable / throwaway mailboxes. */
+	const DISPOSABLE = array(
+		'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'guerrillamailblock.com', 'sharklasers.com', 'grr.la',
+		'yopmail.com', 'yopmail.fr', '10minutemail.com', '10minutemail.net', 'temp-mail.org', 'tempmail.com', 'tempmail.net',
+		'tempr.email', 'trashmail.com', 'trashmail.de', 'maildrop.cc', 'getnada.com', 'dispostable.com', 'throwawaymail.com',
+		'fakeinbox.com', 'mohmal.com', 'emailondeck.com', 'mailnesia.com', 'mintemail.com', 'spamgourmet.com', 'mytemp.email',
+		'mailcatch.com', 'tempinbox.com', 'discard.email', 'burnermail.io', 'moakt.com', 'emailfake.com', 'tmail.ws',
+	);
+
+	/** Spam words (substrings) in nickname, name, e-mail or website. */
+	const SPAM_WORDS = array(
+		'casino', 'kasino', 'viagra', 'cialis', 'levitra', 'porn', 'xxx', 'escort', 'bitcoin', 'crypto', 'forex', 'payday',
+		'loans', 'backlink', 'followers', 'betting', 'sportsbet', 'slots', 'jackpot', 'pharma', 'replica', 'essaywrit',
+		'seoservice', 'seo-service', 'buyseo', 'webcam', 'dating', 'hookup', 'cbdoil', 'weightloss', 'keto', 'scommesse',
+	);
+
+	/** Plausible first + last name: two words of letters (accents, apostrophes and hyphens allowed). */
+	const NAME_RE = "/^\\p{Latin}[\\p{Latin}'\\-]+(\\s+\\p{Latin}[\\p{Latin}'\\-\\.]*)+$/u";
 
 	/**
 	 * @return array{users: array, counts: array}
@@ -67,9 +97,12 @@ class Young_Utenti_Scan {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT u.ID, u.user_login, u.user_email, u.user_url, u.user_registered, u.display_name, m.meta_value AS caps
+				"SELECT u.ID, u.user_login, u.user_email, u.user_url, u.user_registered, u.display_name, m.meta_value AS caps,
+				        fn.meta_value AS first_name, ln.meta_value AS last_name
 				 FROM {$wpdb->users} u
 				 LEFT JOIN {$wpdb->usermeta} m ON m.user_id = u.ID AND m.meta_key = %s
+				 LEFT JOIN {$wpdb->usermeta} fn ON fn.user_id = u.ID AND fn.meta_key = 'first_name'
+				 LEFT JOIN {$wpdb->usermeta} ln ON ln.user_id = u.ID AND ln.meta_key = 'last_name'
 				 ORDER BY u.ID",
 				$cap_key
 			),
@@ -121,6 +154,7 @@ class Young_Utenti_Scan {
 				'email' => (string) $row['user_email'],
 				'name'  => (string) $row['display_name'],
 				'url'   => (string) $row['user_url'],
+				'full'  => trim( $row['first_name'] . ' ' . $row['last_name'] ),
 			);
 
 			list( $group, $reason ) = self::classify( $id, $caps, $stats, $fields, $ctx );
@@ -153,6 +187,14 @@ class Young_Utenti_Scan {
 		if ( in_array( $id, $ctx['tokens'], true ) ) {
 			return array( self::PROTETTO, 'account di un token Young MCP' );
 		}
+		$reader = ! array_diff( $caps, self::READER_ROLES );
+		if ( $reader ) {
+			// A clearly spam reader stays spam even with published (spam) posts.
+			$strong = self::spam_signal( $fields );
+			if ( $strong ) {
+				return array( self::SPAM, $strong . ( $stats['total'] ? ', ' . $stats['live'] . ' contenuti online e ' . ( $stats['total'] - $stats['live'] ) . ' non pubblicati' : '' ) );
+			}
+		}
 		if ( $stats['live'] > 0 ) {
 			return array( self::PROTETTO, $stats['live'] . ' contenuti online' );
 		}
@@ -162,7 +204,6 @@ class Young_Utenti_Scan {
 			}
 		}
 
-		$reader = ! array_diff( $caps, self::READER_ROLES );
 		if ( ! $reader ) {
 			return array( self::CONTROLLO, 'ruolo ' . ( implode( ',', $caps ) ) . ', nulla online' );
 		}
@@ -171,19 +212,11 @@ class Young_Utenti_Scan {
 			return array( self::CONTROLLO, 'sottoscrittore con ' . $stats['total'] . ' contenuti non pubblicati' );
 		}
 
-		$spam = self::spam_signal( $fields );
-		if ( $spam ) {
-			return array( self::STRANIERO, $spam );
+		$weak = self::suspicious( $fields );
+		if ( $weak ) {
+			return array( self::SOSPETTO, $weak );
 		}
-
-		$domain = self::domain( $fields['email'] );
-		if ( '.it' === substr( $domain, -3 ) || in_array( $domain, self::ITALIAN_DOMAINS, true ) ) {
-			return array( self::ITALIANO, 'dominio italiano ' . $domain );
-		}
-		if ( in_array( $domain, self::WEBMAIL_DOMAINS, true ) ) {
-			return array( self::WEBMAIL, 'webmail internazionale ' . $domain );
-		}
-		return array( self::STRANIERO, 'dominio estero ' . $domain );
+		return array( self::PLAUSIBILE, self::plausible_reason( $fields ) );
 	}
 
 	public static function domain( $email ) {
@@ -191,23 +224,92 @@ class Young_Utenti_Scan {
 		return false === $at ? '' : strtolower( trim( substr( $email, $at + 1 ) ) );
 	}
 
-	/** First spam signal found, or '' if none. */
+	private static function is_italian_domain( $domain ) {
+		return '.it' === substr( $domain, -3 ) || in_array( $domain, self::ITALIAN_DOMAINS, true );
+	}
+
+	private static function has_plausible_name( array $f ) {
+		foreach ( array( $f['full'], $f['name'] ) as $n ) {
+			if ( preg_match( self::NAME_RE, trim( (string) $n ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Strong signal: clearly a bot or a spammer. '' if none. */
 	public static function spam_signal( array $f ) {
 		if ( ! is_email( $f['email'] ) ) {
 			return 'email non valida';
 		}
-		$text = $f['login'] . ' ' . $f['name'] . ' ' . $f['email'];
-		if ( preg_match( '/[\p{Cyrillic}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Arabic}\p{Hebrew}\p{Thai}\p{Greek}\p{Devanagari}]/u', $text ) ) {
-			return 'caratteri non latini nel nome';
+		$names = $f['login'] . ' ' . $f['name'] . ' ' . $f['full'];
+		$all   = $names . ' ' . $f['email'];
+		if ( preg_match( '/[\p{Cyrillic}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Arabic}\p{Hebrew}\p{Thai}\p{Greek}\p{Devanagari}]/u', $all ) ) {
+			return 'caratteri cirillici o non latini';
+		}
+		if ( preg_match( '/[\p{So}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}]/u', $names ) ) {
+			return 'emoji o simboli nel nome';
+		}
+		$domain = self::domain( $f['email'] );
+		$tld    = substr( (string) strrchr( '.' . $domain, '.' ), 1 );
+		if ( in_array( $tld, self::RU_TLDS, true ) || in_array( $domain, self::RU_DOMAINS, true ) ) {
+			return 'email russa o ex URSS (' . $domain . ')';
+		}
+		if ( in_array( $domain, self::DISPOSABLE, true ) ) {
+			return 'casella usa e getta (' . $domain . ')';
+		}
+		$hay = strtolower( $all . ' ' . $f['url'] );
+		foreach ( self::SPAM_WORDS as $w ) {
+			if ( false !== strpos( $hay, $w ) ) {
+				return 'parola di spam "' . $w . '"';
+			}
+		}
+		return '';
+	}
+
+	/** Weak signal: probably a bot, to be looked at by hand. '' if none. */
+	public static function suspicious( array $f ) {
+		$local = (string) strstr( $f['email'], '@', true );
+		if ( preg_match( '/\d{5,}/', $f['login'] . ' ' . $local ) ) {
+			return '5 o più cifre di fila nel nome utente o nell\'email';
+		}
+		foreach ( array( $f['login'], $local ) as $s ) {
+			if ( self::gibberish( $s ) ) {
+				return 'nome utente o email senza senso (' . $s . ')';
+			}
 		}
 		if ( '' !== trim( $f['url'] ) ) {
 			return 'sito web compilato (' . $f['url'] . ')';
 		}
-		$local = strstr( $f['email'], '@', true );
-		if ( preg_match( '/\d{5,}/', (string) $local ) ) {
-			return 'email con 5 o più cifre di fila';
+		$domain = self::domain( $f['email'] );
+		if ( ! self::is_italian_domain( $domain ) && ! in_array( $domain, self::WEBMAIL_DOMAINS, true ) && ! self::has_plausible_name( $f ) ) {
+			return 'dominio estero ' . $domain . ' senza nome e cognome';
 		}
 		return '';
+	}
+
+	/** Random-looking string: 5+ consonants in a row, almost no vowels, or random upper/lower case. */
+	public static function gibberish( $s ) {
+		$letters = preg_replace( '/[^a-z]/i', '', (string) $s );
+		if ( strlen( $letters ) < 6 ) {
+			return false;
+		}
+		$lower = strtolower( $letters );
+		if ( preg_match( '/[bcdfghjklmnpqrstvwxz]{5,}/', $lower ) ) {
+			return true;
+		}
+		$vowels = preg_match_all( '/[aeiouy]/', $lower );
+		if ( strlen( $lower ) >= 8 && $vowels / strlen( $lower ) < 0.2 ) {
+			return true;
+		}
+		$switches = preg_match_all( '/[a-z][A-Z]|[A-Z][a-z]/', $letters );
+		return strlen( $letters ) >= 8 && $switches >= 5;
+	}
+
+	private static function plausible_reason( array $f ) {
+		$domain = self::domain( $f['email'] );
+		$where  = self::is_italian_domain( $domain ) ? 'dominio italiano ' : 'dominio ';
+		return ( self::has_plausible_name( $f ) ? 'nome e cognome plausibili, ' : 'nessun segnale di spam, ' ) . $where . $domain;
 	}
 
 	/** Shared lookups for classify(). */
@@ -275,6 +377,7 @@ class Young_Utenti_Scan {
 				'email' => (string) $user->user_email,
 				'name'  => (string) $user->display_name,
 				'url'   => (string) $user->user_url,
+				'full'  => trim( $user->first_name . ' ' . $user->last_name ),
 			),
 			$ctx ? $ctx : self::context()
 		);

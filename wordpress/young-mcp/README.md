@@ -25,6 +25,11 @@ url = "https://young.it/wp-json/young-mcp/v1/mcp"
 bearer_token_env_var = "YOUNG_MCP_TOKEN"
 ```
 
+## Novità 1.3
+
+- **Sicurezza degli account, sempre attiva**: registrazione pubblica chiusa anche se qualcuno riattiva "Chiunque può registrarsi", ruolo predefinito Sottoscrittore, password per le applicazioni (la porta dei programmi di pubblicazione automatica) solo a Editori e Amministratori. Gli Autori accedono e pubblicano come prima.
+- Filtro `young_mcp_extra_tools`: altri plugin possono aggiungere strumenti al server, che esistono solo finché quel plugin è attivo. Lo usa **Young Utenti** per la gestione degli utenti in blocco.
+
 ## Novità 1.2
 
 - Nuovo strumento `update_media`: aggiorna testo alternativo, titolo, didascalia e descrizione di un'immagine già in libreria (almeno un campo). Se l'immagine è in evidenza o allegata a un articolo pubblicato vale l'interruttore "modifica di articoli già pubblicati". Il log registra l'alt prima/dopo.
@@ -53,7 +58,7 @@ bearer_token_env_var = "YOUNG_MCP_TOKEN"
 | `update_media` | Alt, titolo, didascalia e descrizione di un'immagine in libreria | sì |
 | `update_seo` | Titolo SEO, description, keyword, canonical, noindex, Open Graph, immagine social | sì |
 
-Nessuno strumento elimina contenuti.
+Nessuno strumento di Young MCP elimina contenuti. Gli strumenti sugli utenti (`users_overview`, `list_users`, `users_bulk`, `deleted_users`) compaiono solo con il plugin Young Utenti attivo.
 
 ## Sicurezza e controllo editoriale
 

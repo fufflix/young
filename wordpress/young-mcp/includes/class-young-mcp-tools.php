@@ -2,7 +2,13 @@
 /**
  * MCP tools. Every handler runs as the WordPress user bound to the token, so
  * WordPress capabilities apply on top of the plugin's own editorial policy.
- * There is deliberately no delete tool.
+ * There is deliberately no delete tool for content.
+ *
+ * Other plugins can add tools with the "young_mcp_extra_tools" filter: an
+ * array name => {title, description, schema, annotations, callback}. The
+ * callback receives the validated arguments and returns array( $data, $summary )
+ * ($summary null = nothing to log); it throws Young_MCP_Tool_Error on failure.
+ * The tools exist only while that plugin is active.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -257,6 +263,19 @@ class Young_MCP_Tools {
 				'handler'     => 'seo_audit',
 			),
 		);
+
+		$extra = apply_filters( 'young_mcp_extra_tools', array() );
+		foreach ( (array) $extra as $name => $tool ) {
+			if ( isset( $registry[ $name ] ) || ! is_array( $tool ) || ! isset( $tool['callback'] ) || ! is_callable( $tool['callback'] ) ) {
+				continue;
+			}
+			$registry[ $name ] = $tool + array(
+				'title'       => $name,
+				'description' => '',
+				'schema'      => $empty,
+				'annotations' => array( 'readOnlyHint' => false, 'destructiveHint' => true, 'openWorldHint' => false ),
+			);
+		}
 		return $registry;
 	}
 
@@ -268,7 +287,8 @@ class Young_MCP_Tools {
 		$tool = self::registry()[ $name ];
 		try {
 			$args = self::validate( $tool['schema'], $args );
-			list( $data, $summary ) = call_user_func( array( __CLASS__, 'tool_' . $tool['handler'] ), $args );
+			$handler = isset( $tool['callback'] ) ? $tool['callback'] : array( __CLASS__, 'tool_' . $tool['handler'] );
+			list( $data, $summary ) = call_user_func( $handler, $args );
 			if ( null !== $summary ) {
 				Young_MCP_Log::add( $name, true, $summary );
 			}
