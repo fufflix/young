@@ -13,8 +13,8 @@
  *
  * Never touched: Administrators, the AI account bound to the token, users
  * bound to any Young MCP token. Nobody can be made Administrator.
- * Deleting an account also deletes its content: posts and pages go to the
- * WordPress Trash (recoverable for 30 days), media are removed.
+ * Deleting an account also deletes its content permanently (posts, pages,
+ * drafts, media), no Trash, unless content=reassign.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -82,13 +82,13 @@ class Young_Utenti_MCP {
 		);
 		$tools['users_bulk'] = array(
 			'title'       => 'Azione in blocco sugli utenti',
-			'description' => 'Azione su tutti gli account che corrispondono ai filtri (almeno un filtro obbligatorio). Due passaggi: 1) senza "confirm" restituisce l\'anteprima (quanti, esempi, contenuti online coinvolti) e un codice; 2) con "confirm" = quel codice esegue a lotti di ' . self::BATCH . ': richiamare con lo stesso codice finché "remaining" è 0. Azioni: delete (elimina l\'account e i suoi contenuti: articoli e pagine nel Cestino, media eliminati; oppure content=reassign con reassign_to per passarli a un altro utente), set_role (sostituisce i ruoli), add_role, remove_role, revoke_app_passwords (revoca le password per le applicazioni), logout (chiude tutte le sessioni). Esclusi sempre: Amministratori, l\'account dell\'AI, utenti dei token Young MCP. Il ruolo administrator non si assegna.',
+			'description' => 'Azione su tutti gli account che corrispondono ai filtri (almeno un filtro obbligatorio). Due passaggi: 1) senza "confirm" restituisce l\'anteprima (quanti, esempi, contenuti online coinvolti) e un codice; 2) con "confirm" = quel codice esegue a lotti di ' . self::BATCH . ': richiamare con lo stesso codice finché "remaining" è 0. Azioni: delete (elimina l\'account e tutti i suoi contenuti definitivamente, senza Cestino; oppure content=reassign con reassign_to per passarli a un altro utente), set_role (sostituisce i ruoli), add_role, remove_role, revoke_app_passwords (revoca le password per le applicazioni), logout (chiude tutte le sessioni). Esclusi sempre: Amministratori, l\'account dell\'AI, utenti dei token Young MCP. Il ruolo administrator non si assegna.',
 			'schema'      => array(
 				'type'       => 'object',
 				'properties' => self::filter_props() + array(
 					'action'      => array( 'type' => 'string', 'enum' => self::ACTIONS ),
 					'new_role'    => array( 'type' => 'string', 'description' => 'Per set_role, add_role, remove_role: slug del ruolo.' ),
-					'content'     => array( 'type' => 'string', 'enum' => array( 'trash', 'reassign' ), 'description' => 'Per delete: trash (predefinito) = i contenuti dell\'account vanno nel Cestino; reassign = passano a reassign_to.' ),
+					'content'     => array( 'type' => 'string', 'enum' => array( 'delete', 'reassign' ), 'description' => 'Per delete: delete (predefinito) = i contenuti dell\'account vengono eliminati definitivamente, senza Cestino; reassign = passano a reassign_to.' ),
 					'reassign_to' => array( 'type' => 'integer', 'description' => 'Per delete con content=reassign: ID dell\'utente che riceve i contenuti.' ),
 					'confirm'     => array( 'type' => 'string', 'description' => 'Codice restituito dall\'anteprima. Senza: solo anteprima, nessuna modifica.' ),
 				),
@@ -314,7 +314,7 @@ class Young_Utenti_MCP {
 		$op = array(
 			'action'  => $action,
 			'role'    => isset( $args['new_role'] ) ? sanitize_key( $args['new_role'] ) : '',
-			'content' => $args['content'] ?? 'trash',
+			'content' => $args['content'] ?? 'delete',
 			'to'      => isset( $args['reassign_to'] ) ? (int) $args['reassign_to'] : 0,
 		);
 		if ( in_array( $action, array( 'set_role', 'add_role', 'remove_role' ), true ) ) {
@@ -377,7 +377,7 @@ class Young_Utenti_MCP {
 			$preview['content_affected'] = array(
 				'online' => $live,
 				'total'  => $content,
-				'fate'   => 'reassign' === $op['content'] ? 'passano all\'utente ' . $op['to'] : 'articoli e pagine nel Cestino (recuperabili 30 giorni), media eliminati',
+				'fate'   => 'reassign' === $op['content'] ? 'passano all\'utente ' . $op['to'] : 'eliminati definitivamente (articoli, pagine, bozze, media), senza Cestino',
 			);
 		}
 		if ( in_array( $action, array( 'set_role', 'add_role', 'remove_role' ), true ) ) {
@@ -392,8 +392,6 @@ class Young_Utenti_MCP {
 		if ( ! is_array( $op ) || (int) $op['by'] !== get_current_user_id() ) {
 			self::fail( 'Codice di conferma inesistente o scaduto: rifai l\'anteprima.' );
 		}
-
-		require_once ABSPATH . 'wp-admin/includes/user.php';
 
 		$tokens  = Young_Utenti_Scan::context()['tokens'];
 		$chunk   = array_splice( $op['ids'], 0, self::BATCH );
@@ -422,7 +420,7 @@ class Young_Utenti_MCP {
 						'deleted_at' => $stamp,
 						'operation'  => $code,
 					);
-					$ok = wp_delete_user( $user->ID, 'reassign' === $op['content'] ? $op['to'] : null );
+					$ok = Young_Utenti_Scan::purge_user( $user->ID, 'reassign' === $op['content'] ? $op['to'] : null );
 					if ( $ok ) {
 						$record[] = $entry;
 					}

@@ -159,7 +159,7 @@ class Young_Utenti_Admin {
 		$skipped = 0;
 		foreach ( $chunk as $id ) {
 			// Fresh check on each account: still in this group?
-			if ( Young_Utenti_Scan::group_of( (int) $id, $ctx ) === $group && wp_delete_user( (int) $id ) ) {
+			if ( Young_Utenti_Scan::group_of( (int) $id, $ctx ) === $group && Young_Utenti_Scan::purge_user( (int) $id ) ) {
 				++$deleted;
 			} else {
 				++$skipped;
@@ -208,8 +208,8 @@ class Young_Utenti_Admin {
 		$deleted = 0;
 		$skipped = 0;
 		foreach ( array_slice( array_unique( $ids ), 0, self::SHOWN ) as $id ) {
-			// No reassignment: the account's unpublished posts go to the Trash.
-			if ( Young_Utenti_Scan::group_of( $id, $ctx ) === $group && wp_delete_user( $id ) ) {
+			// No reassignment: the account's content is deleted permanently.
+			if ( Young_Utenti_Scan::group_of( $id, $ctx ) === $group && Young_Utenti_Scan::purge_user( $id ) ) {
 				++$deleted;
 			} else {
 				++$skipped;
@@ -330,7 +330,7 @@ class Young_Utenti_Admin {
 			<h1>Pulizia spam</h1>
 
 			<?php if ( isset( $_GET['yu_deleted'] ) ) : // phpcs:ignore ?>
-				<div class="notice notice-success"><p>Eliminati <?php echo (int) $_GET['yu_deleted']; // phpcs:ignore ?> account; saltati <?php echo (int) ( $_GET['yu_skipped'] ?? 0 ); // phpcs:ignore ?> (cambiati nel frattempo o protetti). Gli articoli non pubblicati degli account eliminati sono nel Cestino.</p></div>
+				<div class="notice notice-success"><p>Eliminati <?php echo (int) $_GET['yu_deleted']; // phpcs:ignore ?> account; saltati <?php echo (int) ( $_GET['yu_skipped'] ?? 0 ); // phpcs:ignore ?> (cambiati nel frattempo o protetti). I loro contenuti sono stati eliminati definitivamente.</p></div>
 			<?php endif; ?>
 			<?php if ( isset( $_GET['yu_error'] ) ) : // phpcs:ignore ?>
 				<div class="notice notice-error"><p><?php echo 'csv' === $_GET['yu_error'] ? 'Scarica prima il CSV di backup di quel gruppo.' : 'Seleziona almeno un account e scrivi ELIMINA per confermare.'; // phpcs:ignore ?></p></div>
@@ -436,7 +436,7 @@ class Young_Utenti_Admin {
 					<p style="margin-top:1em">
 						<label>Scrivi <code><?php echo esc_html( self::CONFIRM ); ?></code> per confermare: <input type="text" name="confirm" autocomplete="off"></label>
 						<button type="submit" class="button button-primary">Elimina gli account selezionati</button>
-						<span class="description">I loro articoli non pubblicati vanno nel Cestino.</span>
+						<span class="description">I loro contenuti vengono eliminati definitivamente.</span>
 					</p>
 				</form>
 			<?php endif; ?>

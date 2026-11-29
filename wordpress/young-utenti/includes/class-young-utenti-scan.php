@@ -312,6 +312,23 @@ class Young_Utenti_Scan {
 		return ( self::has_plausible_name( $f ) ? 'nome e cognome plausibili, ' : 'nessun segnale di spam, ' ) . $where . $domain;
 	}
 
+	/**
+	 * Deletes an account. Without $reassign its content (posts, pages, media,
+	 * every status, any post type) is deleted PERMANENTLY first, no Trash.
+	 */
+	public static function purge_user( $id, $reassign = null ) {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		if ( ! $reassign ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$post_ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_author = %d AND post_type <> 'revision'", $id ) );
+			foreach ( (array) $post_ids as $pid ) {
+				wp_delete_post( (int) $pid, true );
+			}
+		}
+		return wp_delete_user( $id, $reassign ? $reassign : null );
+	}
+
 	/** Shared lookups for classify(). */
 	public static function context() {
 		$protected_roles = array();

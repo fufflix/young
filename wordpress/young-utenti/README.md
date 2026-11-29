@@ -21,7 +21,7 @@ Regole fisse:
 
 - mai toccati: **Amministratori**, l'account dell'AI, gli utenti dei token Young MCP;
 - il ruolo **administrator non si assegna**;
-- **eliminare un account elimina anche i suoi contenuti**, senza domande: articoli e pagine nel **Cestino** (recuperabili per 30 giorni), media eliminati. In alternativa `content=reassign` con `reassign_to` passa i contenuti a un altro utente;
+- **eliminare un account elimina anche tutti i suoi contenuti, definitivamente e senza domande**: articoli, pagine, bozze e media, senza passare dal Cestino. In alternativa `content=reassign` con `reassign_to` passa i contenuti a un altro utente;
 - ogni account eliminato resta nel registro `deleted_users`; ogni lotto finisce nel log di Young MCP.
 
 ## Classificazione automatica
@@ -45,4 +45,4 @@ La stessa classificazione in una pagina per gli Amministratori: conteggi, domini
 3. WordPress → Plugin → Aggiungi nuovo → Carica plugin → attiva.
 4. A pulizia finita: Plugin → Young Utenti → Disattiva.
 
-Fare un backup completo del database prima delle eliminazioni: gli account eliminati non si recuperano (i contenuti sì, dal Cestino, per 30 giorni).
+Le eliminazioni sono definitive: account e contenuti non si recuperano.
